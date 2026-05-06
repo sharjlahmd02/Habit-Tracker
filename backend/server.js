@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import cors from "cors";
 import dotenv from "dotenv";
 import habitRoutes from "./routes/habitRoutes.js";
+import trackingRoutes from "./routes/trackingRoutes.js";
+
 
 dotenv.config();
 
@@ -19,6 +21,7 @@ mongoose.connect(process.env.MONGO_URI)
 
 // routes
 app.use("/api/habits", habitRoutes);
+app.use("/api/tracking", trackingRoutes);
 
 // start server
 const PORT = process.env.PORT || 5000;
