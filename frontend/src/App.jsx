@@ -11,55 +11,218 @@ import { FaBullseye } from "react-icons/fa";
 import { useEffect, useState } from "react";
 
 function App() {
-  const [habits, setHabits] = useState([
-    { id: 1, name: "Drink Water", streak: 5, done: false, category: "Health" },
-    { id: 2, name: "Exercise", streak: 3, done: true, category: "Health" },
-  ]);
+  const [habits, setHabits] = useState([]);
+  const [editingHabit, setEditingHabit] = useState(null);
+  const [quote, setQuote] = useState(null);
+  const [streaks, setStreaks] = useState([]);
 
   const addHabit = (habit) => {
     setHabits([...habits, habit]);
   };
 
-  const [quote, setQuote] = useState(null);
+  const enrichedHabits = habits.map((habit) => {
+    const streak = streaks.find((s) => s.habitId === habit._id);
+
+    return {
+      ...habit,
+      streak: streak?.currentStreak || 0,
+      bestStreak: streak?.bestStreak || 0,
+    };
+  });
+
+  // ✅ FETCH HABITS
+  useEffect(() => {
+    const fetchHabits = async () => {
+      try {
+        const res = await fetch("http://localhost:5000/api/habits");
+        const data = await res.json();
+
+        const formatted = data.map((h) => ({
+          ...h,
+          streak: 0,
+          done: false,
+        }));
+
+        setHabits(formatted);
+      } catch (err) {
+        console.error("Error fetching habits:", err);
+      }
+    };
+
+    fetchHabits();
+  }, []);
 
   useEffect(() => {
-    const today = new Date().toDateString();
+    const quotes = [
+      { content: "Stay consistent, results will come.", author: "Unknown" },
+      { content: "Discipline beats motivation.", author: "Unknown" },
+      { content: "Small steps every day.", author: "Unknown" },
+      { content: "Push yourself, no one else will.", author: "Unknown" },
+    ];
+
     const saved = localStorage.getItem("dailyQuote");
 
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (parsed.date === today) {
+
+      const now = Date.now();
+      const diff = now - parsed.timestamp;
+
+      // ✅ 24 hours = 86400000 ms
+      if (diff < 86400000) {
         setQuote(parsed.quote);
         return;
       }
     }
 
-    const fetchQuote = async () => {
-      const res = await fetch("https://type.fit/api/quotes");
-      const data = await res.json();
+    // ✅ get new quote
+    const random = quotes[Math.floor(Math.random() * quotes.length)];
 
-      const random = data[Math.floor(Math.random() * data.length)];
+    setQuote(random);
 
-      const finalQuote = {
-        content: random.text,
-        author: random.author || "Unknown",
-      };
+    localStorage.setItem(
+      "dailyQuote",
+      JSON.stringify({
+        quote: random,
+        timestamp: Date.now(),
+      }),
+    );
+  }, []);
 
-      setQuote(finalQuote);
+  useEffect(() => {
+    const fetchTracking = async () => {
+      const today = new Date().toISOString().split("T")[0];
 
-      localStorage.setItem(
-        "dailyQuote",
-        JSON.stringify({ date: today, quote: finalQuote }),
-      );
+      try {
+        const res = await fetch(
+          `http://localhost:5000/api/tracking?date=${today}`,
+        );
+        const trackingData = await res.json();
+
+        setHabits((prev) =>
+          prev.map((h) => {
+            const found = trackingData.find((t) => t.habitId === h._id);
+
+            return {
+              ...h,
+              done: found ? found.completed : false,
+            };
+          }),
+        );
+      } catch (err) {
+        console.error(err);
+      }
     };
 
-    fetchQuote();
+    if (habits.length > 0) {
+      fetchTracking();
+    }
+  }, [habits.length]);
+
+  useEffect(() => {
+    const fetchAllTracking = async () => {
+      try {
+        const res = await fetch("http://localhost:5000/api/tracking/all");
+        const tracking = await res.json();
+
+        // group by habitId
+        const grouped = {};
+
+        tracking.forEach((t) => {
+          if (!grouped[t.habitId]) {
+            grouped[t.habitId] = [];
+          }
+          grouped[t.habitId].push(t);
+        });
+
+        // calculate streaks
+        const calculateStreaks = (records) => {
+          const sorted = records
+            .filter((r) => r.completed)
+            .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+          let best = 0;
+          let current = 0;
+          let prevDate = null;
+
+          sorted.forEach((r) => {
+            const currDate = new Date(r.date);
+
+            if (!prevDate) {
+              current = 1;
+            } else {
+              const diff = (currDate - prevDate) / (1000 * 60 * 60 * 24);
+
+              if (diff === 1) {
+                current++;
+              } else {
+                current = 1;
+              }
+            }
+
+            best = Math.max(best, current);
+            prevDate = currDate;
+          });
+
+          // current streak (reverse check from today)
+          let today = new Date();
+          let streak = 0;
+
+          for (let i = sorted.length - 1; i >= 0; i--) {
+            const d = new Date(sorted[i].date);
+            const diff = (today - d) / (1000 * 60 * 60 * 24);
+
+            if (diff <= 1) {
+              streak++;
+              today = d;
+            } else {
+              break;
+            }
+          }
+
+          return { currentStreak: streak, bestStreak: best };
+        };
+
+        setHabits((prev) =>
+          prev.map((h) => {
+            const records = grouped[h._id] || [];
+
+            const { currentStreak, bestStreak } = calculateStreaks(records);
+
+            return {
+              ...h,
+              streak: currentStreak,
+              bestStreak,
+            };
+          }),
+        );
+      } catch (err) {
+        console.error(err);
+      }
+    };
+
+    if (habits.length > 0) {
+      fetchAllTracking();
+    }
+  }, [habits.length]);
+
+  const fetchStreaks = async () => {
+    try {
+      const res = await fetch("http://localhost:5000/api/streaks");
+      const data = await res.json();
+      setStreaks(data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    fetchStreaks();
   }, []);
 
   return (
     <div className="min-h-screen bg-slate-900 text-white">
       <div className="max-w-7xl mx-auto px-6 py-8">
-        {/* HEADER */}
         <h1 className="text-2xl font-semibold tracking-tight">
           Habit Tracker Dashboard
         </h1>
@@ -68,7 +231,6 @@ function App() {
           Build consistency through daily habits
         </p>
 
-        {/* STATS */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <StatCard
             title="Active Habits"
@@ -78,29 +240,46 @@ function App() {
           />
           <StatCard
             title="Completion Rate"
-            value="24%"
+            value={
+              habits.length > 0
+                ? `${Math.round((habits.filter((h) => h.done).length / habits.length) * 100)}%`
+                : "0%"
+            }
             icon={<IoMdStats />}
             color="text-emerald-400"
           />
           <StatCard
             title="Current Streak"
-            value="3"
+            value={
+              enrichedHabits.length > 0
+                ? Math.max(...enrichedHabits.map((h) => h.streak))
+                : 0
+            }
             icon={<FaFire />}
             color="text-orange-400"
           />
+
           <StatCard
             title="Best Streak"
-            value="11"
+            value={
+              enrichedHabits.length > 0
+                ? Math.max(...enrichedHabits.map((h) => h.bestStreak || 0), 0)
+                : 0
+            }
             icon={<GiTrophy />}
             color="text-emerald-400"
           />
         </div>
 
-        {/* MAIN DASHBOARD GRID */}
         <div className="flex gap-6">
-          {/* LEFT PANEL (30%) */}
-          <div className="w-[30%] space-y-6">
-            <HabitForm addHabit={addHabit} />
+          <div className="w-[25%] space-y-6">
+            <HabitForm
+              addHabit={addHabit}
+              editingHabit={editingHabit}
+              setEditingHabit={setEditingHabit}
+              habits={habits}
+              setHabits={setHabits}
+            />
 
             <div className="bg-slate-800/40 border border-slate-700 p-4 rounded-xl mt-7">
               <p className="text-xs text-slate-400">Daily Motivation</p>
@@ -120,11 +299,16 @@ function App() {
             </div>
           </div>
 
-          {/* RIGHT PANEL (70%) */}
-          <div className="w-[70%] space-y-6">
+          <div className="w-[75%] space-y-6">
             <Heatmap />
 
-            <HabitList habits={habits} setHabits={setHabits} />
+            <HabitList
+              habits={enrichedHabits}
+              setHabits={setHabits}
+              setEditingHabit={setEditingHabit}
+              totalHabits={habits.length}
+              fetchStreaks={fetchStreaks}
+            />
           </div>
         </div>
       </div>

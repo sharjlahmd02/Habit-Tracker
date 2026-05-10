@@ -4,16 +4,16 @@ const trackingSchema = new mongoose.Schema({
   habitId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "Habit",
-    required: true
+    required: true,
   },
   date: {
-    type: String, // "2026-05-02"
-    required: true
+    type: String, // "2026-05-06"
+    required: true,
   },
   completed: {
     type: Boolean,
-    default: true
-  }
+    default: false,
+  },
 });
 
 export default mongoose.model("Tracking", trackingSchema);

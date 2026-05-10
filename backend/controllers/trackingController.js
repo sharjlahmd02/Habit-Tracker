@@ -39,3 +39,13 @@ export const getTodayTracking = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// GET ALL TRACKING (FOR HEATMAP)
+export const getAllTracking = async (req, res) => {
+  try {
+    const data = await Tracking.find();
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+}; 

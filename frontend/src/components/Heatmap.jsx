@@ -1,6 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 
-const Heatmap = () => {
+const Heatmap = ({ totalHabits }) => {
+  const [tracking, setTracking] = useState([]);
+
   const getColor = (value) => {
     if (value === 0) return "bg-slate-700/40";
     if (value === 1) return "bg-emerald-900/30";
@@ -9,7 +11,37 @@ const Heatmap = () => {
     return "bg-emerald-400/70";
   };
 
-  // ✅ Generate last 365 days
+  // ✅ FETCH REAL TRACKING DATA
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const res = await fetch("http://localhost:5000/api/tracking/all");
+        const data = await res.json();
+        setTracking(data);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+
+    fetchData();
+
+    // ✅ realtime updates
+    window.addEventListener("trackingUpdated", fetchData);
+
+    return () => {
+      window.removeEventListener("trackingUpdated", fetchData);
+    };
+  }, []);
+
+  // convert tracking -> map by date
+  const getValueByDate = (dateStr) => {
+    const records = tracking.filter((t) => t.date === dateStr && t.completed);
+
+    // multiple habits = intensity
+    return records.length;
+  };
+
+  // generate last 365 days
   const generateYearData = () => {
     const days = 365;
     const today = new Date();
@@ -19,18 +51,19 @@ const Heatmap = () => {
       const date = new Date();
       date.setDate(today.getDate() - i);
 
+      const dateStr = date.toISOString().split("T")[0];
+
       data.push({
         date: new Date(date),
-        value: Math.floor(Math.random() * 5),
+        value: getValueByDate(dateStr),
       });
     }
 
     return data.reverse();
   };
 
-  // ✅ Align start from Sunday (GitHub style)
   const alignToSunday = (data) => {
-    const firstDay = data[0].date.getDay(); // 0 = Sunday
+    const firstDay = data[0].date.getDay();
     const padding = Array.from({ length: firstDay }, () => ({
       date: null,
       value: 0,
@@ -39,14 +72,12 @@ const Heatmap = () => {
     return [...padding, ...data];
   };
 
-  // ✅ Convert to weeks
   const groupByWeeks = (data) => {
     const weeks = [];
     let week = [];
 
-    data.forEach((day, i) => {
+    data.forEach((day) => {
       week.push(day);
-
       if (week.length === 7) {
         weeks.push(week);
         week = [];
@@ -58,23 +89,20 @@ const Heatmap = () => {
     return weeks;
   };
 
-  // ✅ Month labels (GitHub accurate)
   const getMonthLabels = (weeks) => {
     const labels = [];
     let lastMonth = -1;
 
     weeks.forEach((week, i) => {
-      const validDay = week.find((d) => d.date !== null);
-      if (!validDay) return;
+      const valid = week.find((d) => d.date !== null);
+      if (!valid) return;
 
-      const month = validDay.date.getMonth();
+      const month = valid.date.getMonth();
 
       if (month !== lastMonth) {
         labels.push({
           index: i,
-          label: validDay.date.toLocaleString("default", {
-            month: "short",
-          }),
+          label: valid.date.toLocaleString("default", { month: "short" }),
         });
         lastMonth = month;
       }
@@ -92,16 +120,13 @@ const Heatmap = () => {
 
   return (
     <div className="w-full bg-slate-800/40 border border-slate-700 p-5 rounded-xl">
-
-      {/* Header */}
       <div className="flex justify-between mb-4">
         <h2 className="text-sm text-slate-200">Activity</h2>
         <span className="text-xs text-slate-400">Last 12 months</span>
       </div>
 
       <div className="overflow-x-auto scrollbar-hide">
-
-        {/* Months Row */}
+        {/* Months */}
         <div className="flex mb-2">
           <div className="w-8" />
           <div className="flex gap-[3px] text-[10px] text-slate-400">
@@ -116,17 +141,14 @@ const Heatmap = () => {
           </div>
         </div>
 
-        {/* Heatmap */}
+        {/* Grid */}
         <div className="flex gap-2">
-
-          {/* Weekday labels */}
           <div className="flex flex-col justify-between text-[10px] text-slate-500 py-1 h-[110px]">
-            {weekdays.map((day, i) =>
-              i % 2 !== 0 ? <span key={i}>{day}</span> : <span key={i}></span>
+            {weekdays.map((d, i) =>
+              i % 2 !== 0 ? <span key={i}>{d}</span> : <span key={i}></span>,
             )}
           </div>
 
-          {/* Grid */}
           <div className="flex gap-[3px]">
             {weeks.map((week, i) => (
               <div key={i} className="flex flex-col gap-[3px]">
@@ -135,20 +157,26 @@ const Heatmap = () => {
                     key={j}
                     title={
                       day.date
-                        ? `${day.date.toDateString()} - ${day.value} activities`
+                        ? `${day.value} habits on ${day.date.toLocaleDateString(
+                            "en-US",
+                            {
+                              weekday: "long",
+                              month: "long",
+                              day: "numeric",
+                              year: "numeric",
+                            },
+                          )}`
                         : ""
                     }
-                    className={`w-[13px] h-[13px] rounded-xs  ${
+                    className={`w-[13px] h-[13px] rounded-xs ${
                       day.date ? getColor(day.value) : "bg-transparent"
-                    } hover:ring-1 hover:ring-white/30 transition`}
+                    }`}
                   />
                 ))}
               </div>
             ))}
           </div>
-
         </div>
-
       </div>
 
       {/* Legend */}
@@ -159,7 +187,6 @@ const Heatmap = () => {
         ))}
         <span>More</span>
       </div>
-
     </div>
   );
 };

@@ -9,7 +9,7 @@ const habitSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ["Health", "Learning", "Mindset", "Creativity"],
+      enum: ["Health", "Learning", "Work", "Education", "Other"],
       default: "Health"
     }
   },
